@@ -12,6 +12,11 @@ is required to use the installed VSIX on a compatible desktop host.**
 The VS Code extension host already supplies Node.js. Python is only a
 build-time dependency of Meson when building DTC from source.
 
+**GitHub Actions:** the automated builds now fetch the latest upstream
+DTC main commit once per workflow and build all six native VSIX targets.
+See `README-CI.md` for CI, releases and latest-source local builds.
+The local offline build still uses the vendored version described below.
+
 The source includes DTC 1.7.2 upstream code, its original license files,
 a small build-only patch, the original release archive, Rust application
 code, the minimal TypeScript VS Code integration, tests and build scripts.
@@ -474,7 +479,7 @@ Commands:
 |---|---|
 | `npm ci` | Restore locked Node development dependencies |
 | `npm run build:engine` | Cargo release build, stage matching native Rust binary |
-| `npm run build:dtc` | Meson/Ninja build vendored DTC 1.7.2 and stage it |
+| `npm run build:dtc` | Meson/Ninja build vendored DTC, or exact upstream DTC when selected, and stage it |
 | `npm run compile` | Compile TypeScript adapter |
 | `npm run build` | Build both executables and adapter |
 | `npm test` | Build, run Rust tests and native compiler roundtrip tests |
@@ -482,8 +487,7 @@ Commands:
 | `npm run package:staged` | Package already staged executables with architecture checks |
 | `npm run test:integration` | Real desktop VS Code integration using bundled DTC |
 
-The package includes DTC's upstream license notices and complete
-corresponding source (original vendored archive + patch + build script).
+The package includes DTC's upstream license notices and corresponding source. CI packages the exact upstream Git archive and build provenance; offline packages include the original vendored archive, patch and build script.
 The Rust/application publisher and redistribution license remain unset
 for you to choose before commercial/marketplace distribution.
 
@@ -557,9 +561,9 @@ editor, modifies it, saves, validates result and checks compiler failure.
 No Docker is required. For headless Linux install Xvfb and run
 `xvfb-run -a npm run test:integration`.
 
-The CI workflow contains native OS/architecture jobs and a standalone Linux
-desktop integration job. Runner availability can depend on repository
-type and CI provider.
+The CI workflow builds the six native OS/architecture targets from one upstream
+DTC commit, runs desktop integration on the Linux x64 runner, verifies the
+aggregated VSIXs and publishes version tags. See README-CI.md for details.
 
 ## 10. Troubleshooting
 

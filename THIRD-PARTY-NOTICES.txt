@@ -1,6 +1,6 @@
 DTB Workbench 0.3.0 — third-party notices
 The application uses Rust crates and platform toolchain runtime libraries.
-The default backend includes a separately invoked native Device Tree Compiler (DTC 1.7.2), distributed with its corresponding upstream source, build-only patch, build script and license texts in vendor/. The optional Docker image contains Alpine Linux and DTC and is not included in the VSIX.
+The default backend includes a separately invoked native Device Tree Compiler. Upstream builds include the exact DTC source archive, license files and build provenance alongside the compiler in bin/<target>/, with the build script in vendor/. Offline builds use the original patched DTC 1.7.2 source and license files in vendor/. The optional Docker image contains Alpine Linux and DTC and is not included in the VSIX.
 
 === bitflags 2.13.4 ===
 License: MIT OR Apache-2.0

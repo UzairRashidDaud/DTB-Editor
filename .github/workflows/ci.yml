@@ -1,64 +1,254 @@
-name: Build native DTB Workbench
-on: [push, pull_request, workflow_dispatch]
+name: Build DTB Workbench VSIX
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dtc_commit:
+        description: 'Optional exact upstream DTC commit SHA (empty = latest main)'
+        required: false
+        type: string
+  schedule:
+    - cron: '27 3 * * *'  # Daily, 08:27 Pakistan time (UTC+5)
+
+permissions:
+  contents: read
+
 jobs:
+  resolve-dtc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.resolve.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve upstream main once
+        id: resolve
+        shell: bash
+        env:
+          REQUESTED_SHA: ${{ inputs.dtc_commit }}
+        run: |
+          set -euo pipefail
+          sha="$REQUESTED_SHA"
+          if [[ -z "$sha" ]]; then
+            sha="$(git ls-remote --exit-code https://github.com/dgibson/dtc.git refs/heads/main | cut -f1)"
+          fi
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]] || { echo "::error::Expected a full DTC Git SHA"; exit 1; }
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            version="$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')"
+            [[ "$GITHUB_REF_NAME" == "v$version" ]] || { echo "::error::Tag must be v$version, matching package.json"; exit 1; }
+          fi
+          echo "commit=$sha" >> "$GITHUB_OUTPUT"
+          echo "DTC source: https://github.com/dgibson/dtc/commit/$sha" >> "$GITHUB_STEP_SUMMARY"
+
   native:
+    name: Build ${{ matrix.target }}
+    needs: resolve-dtc
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-22.04, target: linux-x64}
-          - {os: ubuntu-24.04-arm, target: linux-arm64}
-          - {os: windows-latest, target: win32-x64, msystem: UCRT64, mingw: mingw-w64-ucrt-x86_64, cc: gcc}
-          - {os: windows-11-arm, target: win32-arm64, msystem: CLANGARM64, mingw: mingw-w64-clang-aarch64, cc: clang}
-          - {os: macos-15-intel, target: darwin-x64}
-          - {os: macos-14, target: darwin-arm64}
-    runs-on: ${{ matrix.os }}
+          - {os: ubuntu-22.04, target: linux-x64, arch: x64, rust: x86_64-unknown-linux-gnu}
+          - {os: ubuntu-22.04-arm, target: linux-arm64, arch: arm64, rust: aarch64-unknown-linux-gnu}
+          - {os: windows-2025, target: win32-x64, arch: x64, rust: x86_64-pc-windows-msvc, msystem: UCRT64, mingw: mingw-w64-ucrt-x86_64, cc: gcc}
+          - {os: windows-11-arm, target: win32-arm64, arch: arm64, rust: aarch64-pc-windows-msvc, msystem: CLANGARM64, mingw: mingw-w64-clang-aarch64, cc: clang}
+          - {os: macos-15-intel, target: darwin-x64, arch: x64, rust: x86_64-apple-darwin}
+          - {os: macos-15, target: darwin-arm64, arch: arm64, rust: aarch64-apple-darwin}
+    env:
+      DTC_COMMIT: ${{ needs.resolve-dtc.outputs.commit }}
+      CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22'
+          architecture: ${{ matrix.arch }}
           cache: npm
-      - run: rustup show
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y build-essential meson ninja-build flex bison m4 pkg-config
-      - if: runner.os == 'macOS'
+
+      - name: Check native Node architecture
+        shell: bash
+        env:
+          EXPECTED_TARGET: ${{ matrix.target }}
+        run: node -e "const t=process.platform+'-'+process.arch;if(t!==process.env.EXPECTED_TARGET)throw Error('Expected '+process.env.EXPECTED_TARGET+', got '+t); console.log(t)"
+
+      - name: Install pinned native Rust (Linux/macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          RUST_TRIPLE: ${{ matrix.rust }}
         run: |
+          rustup toolchain install "1.88.0-$RUST_TRIPLE" --profile minimal
+          rustup override set "1.88.0-$RUST_TRIPLE"
+          rustc -vV
+
+      - name: Install pinned native Rust (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          RUST_TRIPLE: ${{ matrix.rust }}
+        run: |
+          # Windows ARM64 runners may not ship rustup.
+          $cargoBin = Join-Path $HOME '.cargo\bin'
+          if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
+            $installer = Join-Path $env:RUNNER_TEMP 'rustup-init.exe'
+            Invoke-WebRequest "https://static.rust-lang.org/rustup/dist/$env:RUST_TRIPLE/rustup-init.exe" -OutFile $installer
+            & $installer -y --no-modify-path --profile minimal --default-host $env:RUST_TRIPLE --default-toolchain none
+            if ($LASTEXITCODE -ne 0) { throw 'rustup installation failed' }
+          }
+          $env:Path = "$cargoBin;$env:Path"
+          $cargoBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          rustup toolchain install "1.88.0-$env:RUST_TRIPLE" --profile minimal
+          if ($LASTEXITCODE -ne 0) { throw 'rust toolchain installation failed' }
+          rustup override set "1.88.0-$env:RUST_TRIPLE"
+          if ($LASTEXITCODE -ne 0) { throw 'rustup override failed' }
+          rustc -vV
+
+      - name: Linux DTC build dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential ninja-build flex bison m4 pkg-config python3-venv
+          python3 -m venv "$RUNNER_TEMP/dtc-meson"
+          "$RUNNER_TEMP/dtc-meson/bin/pip" install meson
+          echo "$RUNNER_TEMP/dtc-meson/bin" >> "$GITHUB_PATH"
+
+      - name: macOS DTC build dependencies
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> "$GITHUB_ENV"
           brew install meson ninja flex bison pkgconf
           echo "$(brew --prefix flex)/bin" >> "$GITHUB_PATH"
           echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
-      - if: runner.os == 'Windows'
+
+      - name: Windows native DTC build dependencies
+        if: runner.os == 'Windows'
         uses: msys2/setup-msys2@v2
         with:
           msystem: ${{ matrix.msystem }}
           path-type: inherit
           update: true
-          install: bison flex m4 ${{ matrix.mingw }}-${{ matrix.cc }} ${{ matrix.mingw }}-meson ${{ matrix.mingw }}-ninja ${{ matrix.mingw }}-pkgconf
-      - run: npm ci
-      - if: runner.os == 'Windows'
+          install: >-
+            bison flex m4
+            ${{ matrix.mingw }}-${{ matrix.cc }}
+            ${{ matrix.mingw }}-meson
+            ${{ matrix.mingw }}-ninja
+            ${{ matrix.mingw }}-pkgconf
+
+      - name: Install locked npm build dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Build native Rust engine (host shell, not MSYS2)
+        run: npm run build:engine
+
+      - name: Build pinned upstream DTC (Windows)
+        if: runner.os == 'Windows'
         shell: msys2 {0}
+        env:
+          CC: ${{ matrix.cc }}
+        run: |
+          set -euo pipefail
+          node -p "process.arch"
+          flex --version
+          bison --version
+          meson --version
+          npm run build:dtc
+
+      - name: Build pinned upstream DTC (Linux/macOS)
+        if: runner.os != 'Windows'
+        shell: bash
         run: npm run build:dtc
-      - if: runner.os != 'Windows'
-        run: npm run build:dtc
-      # Build Rust in the normal host shell so GNU MSYS link.exe cannot shadow MSVC link.exe.
-      - run: npm run build:engine
-      - run: npm run compile
-      - run: cargo test --workspace --locked
-      - run: node --test tests/engine.test.cjs tests/docker-shim.test.cjs
-      - run: npm run package:staged -- --target ${{ matrix.target }}
-      - uses: actions/upload-artifact@v4
+
+      - name: Compile VS Code bridge
+        run: npm run compile
+
+      - name: Test Rust engine
+        run: cargo test --workspace --locked
+
+      - name: Test native DTC from the host shell
+        run: node --test tests/engine.test.cjs tests/docker-shim.test.cjs
+
+      - name: Package native VSIX
+        run: npm run package:staged -- --target ${{ matrix.target }}
+
+      - name: Upload platform package
+        uses: actions/upload-artifact@v4
         with:
           name: dtb-workbench-${{ matrix.target }}
           path: '*.vsix'
-  vscode-native:
-    runs-on: ubuntu-latest
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+      - name: Desktop VS Code integration (Linux x64)
+        if: matrix.target == 'linux-x64'
+        shell: bash
+        run: |
+          sudo apt-get install -y xvfb libgtk-3-0 libnss3 libasound2 libgbm1
+          xvfb-run -a node tests/run-integration.cjs
+
+
+  verify:
+    name: Verify six platform VSIXs
+    needs: [resolve-dtc, native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: npm
-      - run: rustup show
-      - run: sudo apt-get update && sudo apt-get install -y build-essential meson ninja-build flex bison m4 pkg-config xvfb
-      - run: npm ci
-      - run: xvfb-run -a npm run test:integration
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dtb-workbench-{linux,win32,darwin}-*
+          path: dist
+          merge-multiple: true
+      - name: Check target metadata, exact source and binary hashes
+        env:
+          DTC_COMMIT: ${{ needs.resolve-dtc.outputs.commit }}
+        run: python3 scripts/verify-ci-vsix.py dist "$DTC_COMMIT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dtb-workbench-all-platforms
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+  release:
+    name: Publish tagged GitHub release
+    needs: [resolve-dtc, verify]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dtb-workbench-all-platforms
+          path: dist
+      - name: Publish complete release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DTC_COMMIT: ${{ needs.resolve-dtc.outputs.commit }}
+        run: |
+          set -euo pipefail
+          # No source checkout/builds occur in this write-enabled job.
+          # An existing release or draft is intentionally not overwritten.
+          gh release create "$GITHUB_REF_NAME" dist/*.vsix dist/SHA256SUMS.txt dist/DTC-BUILD.json \
+            --repo "$GH_REPO" --verify-tag --draft --title "DTB Workbench $GITHUB_REF_NAME" \
+            --notes "Six native VSIX packages. DTC source: https://github.com/dgibson/dtc/commit/$DTC_COMMIT. See DTC-BUILD.json and SHA256SUMS.txt."
+          gh release edit "$GITHUB_REF_NAME" --repo "$GH_REPO" --draft=false

@@ -26,10 +26,16 @@ async function fixture(t) {
 
 test('Rust protocol, version and native DTC check',async()=>{
     const r=await request(binary,{op:'version'});
-    assert.equal(r.version,'0.3.0');assert.equal(r.protocol,2);
+    assert.equal(r.version,require('../package.json').version);assert.equal(r.protocol,2);
     await assert.rejects(request(binary,{op:'unknown'}),e=>e instanceof EngineFailure&&e.code==='protocol');
     const version=await request(binary,{op:'prepare',compiler,force:false});
-    assert.match(version.diagnostics,/DTC 1\.7\.2/);
+    assert.match(version.diagnostics,/\bDTC\s+\S+/i);
+    const metadata = JSON.parse(await fs.readFile(path.join(path.dirname(dtc),'dtc-build.json'),'utf8'));
+    assert.ok(version.diagnostics.includes(metadata.version), 'Runtime DTC must match the staged build');
+    if (process.env.DTC_COMMIT) {
+        assert.equal(metadata.mode,'upstream');
+        assert.equal(metadata.commit,process.env.DTC_COMMIT);
+    }
 });
 test('real bundled DTC roundtrip and native Rust transaction',async t=>{
     const {source,initial}=await fixture(t);
