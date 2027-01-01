@@ -11,7 +11,7 @@ use compiler::{Compiler, CompilerConfig};
 use error::{EngineError, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use storage::Baseline;
+use storage::{Baseline, BackupReceipt};
 
 pub const MAX_WIRE: usize = 400 * 1024 * 1024;
 
@@ -20,6 +20,7 @@ pub const MAX_WIRE: usize = 400 * 1024 * 1024;
 pub enum Request {
     Open { path: PathBuf, compiler: CompilerConfig },
     Save { path: PathBuf, expected: Baseline, dts: String, backup: bool, compiler: CompilerConfig },
+    CleanupBackup { path: PathBuf, expected: Baseline, receipt: BackupReceipt },
     Prepare { compiler: CompilerConfig, force: bool },
     Version,
 }
@@ -28,7 +29,8 @@ pub enum Request {
 #[serde(untagged)]
 pub enum Data {
     Open { dts: String, baseline: Baseline, diagnostics: String, mtime_ms: u64 },
-    Save { baseline: Baseline, diagnostics: String },
+    Save { baseline: Baseline, diagnostics: String, backup_receipt: Option<BackupReceipt> },
+    Cleanup { removed: bool, diagnostics: String },
     Prepare { diagnostics: String },
     Version { version: &'static str, protocol: u32 },
 }
@@ -52,13 +54,14 @@ fn save(path:&Path,expected:&Baseline,dts:&str,backup:bool,compiler:&dyn Compile
     let before=storage::snapshot(path)?;
     storage::check(expected,&before)?;
     let converted=compiler.compile(dts.as_bytes(),before.header)?;
-    let baseline=storage::commit(path,expected,&converted.bytes,backup)?;
-    Ok(Data::Save { baseline,diagnostics:converted.diagnostics })
+    let result=storage::commit(path,expected,&converted.bytes,backup)?;
+    Ok(Data::Save { baseline:result.baseline,diagnostics:converted.diagnostics,backup_receipt:result.backup_receipt })
 }
 fn execute(req: Request) -> Result<Data> {
     match req {
         Request::Open {path,compiler} => open(&path,&compiler),
         Request::Save {path,expected,dts,backup,compiler} => save(&path,&expected,&dts,backup,&compiler),
+        Request::CleanupBackup {path,expected,receipt} => Ok(Data::Cleanup {removed:storage::cleanup_backup(&path,&expected,&receipt)?,diagnostics:String::new()}),
         Request::Prepare {compiler,force} => Ok(Data::Prepare {diagnostics:compiler.prepare(force)?}),
         Request::Version => Ok(Data::Version {version:env!("CARGO_PKG_VERSION"),protocol:2}),
     }

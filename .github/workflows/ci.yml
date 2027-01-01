@@ -82,7 +82,6 @@ jobs:
           - {os: ubuntu-22.04-arm, target: linux-arm64, arch: arm64, rust: aarch64-unknown-linux-gnu}
           - {os: windows-2025, target: win32-x64, arch: x64, rust: x86_64-pc-windows-msvc, msystem: UCRT64, mingw: mingw-w64-ucrt-x86_64, cc: gcc}
           - {os: windows-11-arm, target: win32-arm64, arch: arm64, rust: aarch64-pc-windows-msvc, msystem: CLANGARM64, mingw: mingw-w64-clang-aarch64, cc: clang}
-          - {os: macos-15-intel, target: darwin-x64, arch: x64, rust: x86_64-apple-darwin}
           - {os: macos-15, target: darwin-arm64, arch: arm64, rust: aarch64-apple-darwin}
     env:
       DTC_COMMIT: ${{ needs.resolve-dtc.outputs.commit }}
@@ -221,7 +220,7 @@ jobs:
 
 
   verify:
-    name: Verify six platform VSIXs
+    name: Verify five platform VSIXs
     needs: [resolve-dtc, native]
     runs-on: ubuntu-24.04
     timeout-minutes: 10

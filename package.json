@@ -21,6 +21,9 @@
     "rust"
   ],
   "main": "./out/extension.js",
+  "extensionDependencies": [
+    "SiliconBlade.dtb-editor"
+  ],
   "extensionKind": [
     "workspace"
   ],
@@ -141,7 +144,7 @@
         "dtbWorkbench.createBackup": {
           "type": "boolean",
           "default": true,
-          "description": "Create a one-time <name>.dtb.bak before the first successful replacement. Never overwrite an existing backup."
+          "description": "Create a session backup before the first successful replacement. Remove only that backup when the saved DTS closes cleanly. Existing or changed backups, failed saves and discarded edits are preserved."
         },
         "dtbWorkbench.dockerExecutable": {
           "type": "string",

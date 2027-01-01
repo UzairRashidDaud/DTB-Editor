@@ -387,6 +387,11 @@ and platform trust requirements for your chosen delivery channel.
 6. Edit a property (e.g. the model string), press Ctrl+S or Cmd+S.
 7. The original DTB is replaced only on successful validation; a one-time
    `.dtb.bak` file is created next to the resolved target by default.
+   Opening alone does not create a backup. The `.dtb.dts` editor is a virtual
+   document, not the backup file. After successful save and clean closure
+   of the last editor tab, only a backup created by that session is removed.
+   Existing backups, modified backups, failed saves, discarded edits and
+   interrupted sessions are preserved for recovery.
    Failed compilation preserves the original and keeps edits dirty.
 
 Or install using the VS Code CLI, replacing the filename with the generated
@@ -396,8 +401,17 @@ platform-specific VSIX:
 code --install-extension dtb-workbench-rust-linux-x64-0.3.0.vsix
 ```
 
+**Required companion:** VS Code installs Silicon Blade's Device Tree Editor
+(`SiliconBlade.dtb-editor`) as a Marketplace extension dependency if it is not
+already installed. Initial installation requires Marketplace access (or a
+compatible manually installed copy of the companion for offline environments).
+Use a VS Code version compatible with both extensions. DTB Workbench continues
+using its Rust engine and bundled DTC; the companion's preview compatibility
+with the virtual document scheme is not guaranteed. Export DTS for a normal
+file-based preview if needed.
+
 No additional DTC installation or network access is needed to open and
-save standalone DTBs using the bundled compiler.
+save standalone DTBs using the bundled compiler after both extensions are installed.
 
 ## 7. Compiler backend configuration
 
@@ -556,7 +570,8 @@ On Windows ensure the debugger host inherits selected MSVC and MSYS2
 build environment (open VS Code from configured Developer PowerShell).
 
 For the integration test use `npm run test:integration`. The test downloads
-a VS Code test instance and opens a real editable DTB through the custom
+a stable VS Code test instance, installs the required Silicon Blade dependency
+in an isolated test profile and opens a real editable DTB through the custom
 editor, modifies it, saves, validates result and checks compiler failure.
 No Docker is required. For headless Linux install Xvfb and run
 `xvfb-run -a npm run test:integration`.

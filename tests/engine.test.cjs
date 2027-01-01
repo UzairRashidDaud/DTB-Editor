@@ -57,8 +57,11 @@ test('real bundled DTC roundtrip and native Rust transaction',async t=>{
     assert.match(verify.dts,/updated/);
     assert.equal(verify.baseline.hash,newBaseline.hash);
     // A subsequent save must never overwrite the first backup.
-    await engine.save(source,newBaseline,updated.replace('updated','updated again'),true);
+    await session.save(Buffer.from(updated.replace('updated','updated again')),true,()=>newBaseline,async()=>true,b=>newBaseline=b);
     assert.deepEqual(await fs.readFile(source+'.bak'),initial);
+    assert.equal(await session.close(true),true);
+    await assert.rejects(fs.stat(source+'.bak'),{code:'ENOENT'});
+    assert.match((await engine.open(source)).dts,/updated again/);
 });
 test('real syntax error and cancellation leave original untouched',async t=>{
     const {source,initial}=await fixture(t);
@@ -106,4 +109,45 @@ test('system backend accepts explicit absolute compiler path',async t=>{
 test('missing bundled DTC returns actionable error',async t=>{
     const {source,dir}=await fixture(t);
     await assert.rejects(request(binary,{op:'open',path:source,compiler:{...compiler,executable:path.join(dir,'missing-dtc.exe')}}),e=>e.code==='dtc_unavailable');
+});
+
+
+test('a pre-existing backup is never deleted on clean close',async t=>{
+    const {source}=await fixture(t);
+    await fs.writeFile(source+'.bak','manual backup');
+    const engine=new Engine(root,()=>compiler,()=>{});
+    const session=await DocumentSession.open(source,engine);
+    await session.save(Buffer.from(session.bytes.toString().replace('original','updated')),true,()=>session.baseline,async()=>true,()=>{});
+    assert.equal(await session.close(true),false);
+    assert.equal(await fs.readFile(source+'.bak','utf8'),'manual backup');
+});
+
+test('a failed later save retains the session backup',async t=>{
+    const {source,initial}=await fixture(t);
+    const engine=new Engine(root,()=>compiler,()=>{});
+    const session=await DocumentSession.open(source,engine);
+    await session.save(Buffer.from(session.bytes.toString().replace('original','updated')),true,()=>session.baseline,async()=>true,()=>{});
+    await assert.rejects(session.save(Buffer.from('/dts-v1/; / { invalid = ;'),true,()=>session.baseline,async()=>true,()=>{}));
+    assert.equal(await session.close(true),false);
+    assert.deepEqual(await fs.readFile(source+'.bak'),initial);
+});
+
+test('discarded edits after a successful save retain the backup',async t=>{
+    const {source,initial}=await fixture(t);
+    const engine=new Engine(root,()=>compiler,()=>{});
+    const session=await DocumentSession.open(source,engine);
+    await session.save(Buffer.from(session.bytes.toString().replace('original','updated')),true,()=>session.baseline,async()=>true,()=>{});
+    session.markEdited();
+    assert.equal(await session.close(true),false);
+    assert.deepEqual(await fs.readFile(source+'.bak'),initial);
+});
+
+test('independently modified backup is not removed',async t=>{
+    const {source}=await fixture(t);
+    const engine=new Engine(root,()=>compiler,()=>{});
+    const session=await DocumentSession.open(source,engine);
+    await session.save(Buffer.from(session.bytes.toString().replace('original','updated')),true,()=>session.baseline,async()=>true,()=>{});
+    await fs.writeFile(source+'.bak','replacement');
+    await assert.rejects(session.close(true),e=>e.code==='backup_changed');
+    assert.equal(await fs.readFile(source+'.bak','utf8'),'replacement');
 });

@@ -139,10 +139,21 @@ class DtsProvider implements vscode.FileSystemProvider, vscode.Disposable {
         // Mark the reloaded text clean (the session cache matches it, so this is a no-op).
         if(doc.isDirty)await doc.save();
     }
+    markEdited(uri: vscode.Uri) {
+        const entry=this.entries.get(uri.toString());
+        if(entry)void entry.then(e=>e.session.markEdited(),()=>undefined);
+    }
     close(uri: vscode.Uri, dirty: boolean) {
-        this.entries.delete(uri.toString()); this.diagnostics.delete(uri);
-        // Keep the persisted hash for hot-exit/restored editors; it is tied to a unique virtual URI.
-        // Do not delete the guard on language switches or when a hot-exit editor is restored.
+        const id=uri.toString();
+        const pending=this.entries.get(id);
+        this.entries.delete(id);
+        this.diagnostics.delete(uri);
+        // Retain the conflict guard for hot-exit, but finalize only an owned backup
+        // after a successful, clean editing session. Never unlink a guessed filename.
+        if(pending)void pending.then(async entry=>{
+            const removed=await entry.session.close(!dirty);
+            if(removed)this.output.appendLine('Removed session backup after close: '+entry.session.source);
+        }).catch(e=>this.output.appendLine('Session backup retained: '+message(e)));
     }
     watch(): vscode.Disposable { return new vscode.Disposable(() => {}); }
     readDirectory(): [string,vscode.FileType][] { return []; }
@@ -235,8 +246,25 @@ export function activate(context: vscode.ExtensionContext): void {
         try { trusted(); const backend=config().get<CompilerBackend>('compilerBackend','bundled'); await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title:"DTB Workbench: checking compiler"},()=>engine.prepare(backend==='docker')); void vscode.window.showInformationMessage('DTB Workbench compiler ready: '+backend); } catch (e) {showError(e);}
     }));
     context.subscriptions.push(vscode.commands.registerCommand('dtbWorkbench.showOutput',() => output.show()));
+    // Content changes invalidate cleanup eligibility until the next successful save.
+    context.subscriptions.push(vscode.workspace.onDidChangeTextDocument(event => {
+        if (isVirtual(event.document.uri) && event.contentChanges.length) provider.markEdited(event.document.uri);
+    }));
+    const hasOpenTextTab=(uri:vscode.Uri)=>vscode.window.tabGroups.all.some(group=>
+        group.tabs.some(tab=>tab.input instanceof vscode.TabInputText && tab.input.uri.toString()===uri.toString()));
+    // Closing the last actual text tab is the normal cleanup trigger; a text
+    // document can be cached after closing a tab or closed by a language change.
+    context.subscriptions.push(vscode.window.tabGroups.onDidChangeTabs(event=>{
+        for(const tab of event.closed){
+            if(!(tab.input instanceof vscode.TabInputText))continue;
+            const uri=tab.input.uri;
+            if(!isVirtual(uri)||hasOpenTextTab(uri))continue;
+            const doc=vscode.workspace.textDocuments.find(d=>d.uri.toString()===uri.toString());
+            provider.close(uri,tab.isDirty||Boolean(doc?.isDirty));
+        }
+    }));
     context.subscriptions.push(vscode.workspace.onDidCloseTextDocument(doc => {
-        if (isVirtual(doc.uri)) provider.close(doc.uri,doc.isDirty);
+        if (isVirtual(doc.uri) && !hasOpenTextTab(doc.uri)) provider.close(doc.uri,doc.isDirty);
     }));
     const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right,100);
     status.text = '$(file-code) DTB → DTS'; status.tooltip = 'Edits compile back into the original DTB on Save. Click for compiler output.'; status.command = 'dtbWorkbench.showOutput';

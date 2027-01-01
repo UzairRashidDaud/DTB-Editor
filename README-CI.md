@@ -53,8 +53,11 @@ GitHub schedules can be delayed and may be disabled for inactive public repos.
 2. Each runner checks out the exact SHA, installs native build dependencies,
    builds Rust using the pinned 1.88.0 toolchain, and builds DTC with Meson.
 3. Run Rust and Node tests, including the exact DTC version and DTB roundtrip
-   checks. Run desktop VS Code integration on Linux x64 after uploading its
-   single-platform package.
+   checks, including deletion of session-owned backups on clean close.
+   Run desktop VS Code integration on Linux x64 after uploading its
+   single-platform package. The integration test installs the required
+   SiliconBlade.dtb-editor dependency in an isolated VS Code profile;
+   this step needs Marketplace access.
 4. Package using `vsce package --target <target>` via the existing wrapper.
    Include only the appropriate native engine and compiler and their
    platform-specific DTC source and provenance.

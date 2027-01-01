@@ -8,7 +8,7 @@ import struct
 import xml.etree.ElementTree as ET
 import zipfile
 
-TARGETS = {"win32-x64", "win32-arm64", "linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64"}
+TARGETS = {"win32-x64", "win32-arm64", "linux-x64", "linux-arm64", "darwin-arm64"}
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 def digest(data):
@@ -40,7 +40,7 @@ def main():
     version = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
     expected = {f"dtb-workbench-rust-{target}-{version}.vsix": target for target in TARGETS}
     files = {p.name: p for p in dist.glob("*.vsix")}
-    require(files.keys() == expected.keys(), f"Expected exactly six packages; got {sorted(files)}")
+    require(files.keys() == expected.keys(), f"Expected exactly five packages; got {sorted(files)}")
     builds = {}
     checksums = []
     for name in sorted(files):
