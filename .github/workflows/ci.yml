@@ -12,6 +12,11 @@ on:
         description: 'Optional exact upstream DTC commit SHA (empty = latest main)'
         required: false
         type: string
+      use_self_hosted_windows:
+        description: 'Use an isolated self-hosted Windows x64 runner (manual main build only)'
+        required: false
+        type: boolean
+        default: false
   schedule:
     - cron: '27 3 * * *'  # Daily, 08:27 Pakistan time (UTC+5)
 
@@ -25,9 +30,14 @@ jobs:
     outputs:
       commit: ${{ steps.resolve.outputs.commit }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Confirm repository object format
+        shell: bash
+        run: |
+          git rev-parse --show-object-format
+          git rev-parse HEAD
       - name: Resolve upstream main once
         id: resolve
         shell: bash
@@ -50,7 +60,19 @@ jobs:
   native:
     name: Build ${{ matrix.target }}
     needs: resolve-dtc
-    runs-on: ${{ matrix.os }}
+    # All targets use clean GitHub-hosted machines by default.
+    # Explicit manual opt-in: Windows x64 only, and only on main.
+    # Do not register a personal or work laptop with a public repository:
+    # a malicious workflow can target a registered self-hosted runner.
+    runs-on: >-
+      ${{ fromJSON(
+        matrix.target == 'win32-x64' &&
+        github.event_name == 'workflow_dispatch' &&
+        github.ref == 'refs/heads/main' &&
+        inputs.use_self_hosted_windows &&
+        '["self-hosted","Windows","X64"]' ||
+        format('["{0}"]', matrix.os)
+      ) }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -66,7 +88,7 @@ jobs:
       DTC_COMMIT: ${{ needs.resolve-dtc.outputs.commit }}
       CARGO_TERM_COLOR: always
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -76,7 +98,6 @@ jobs:
           cache: npm
 
       - name: Check native Node architecture
-        shell: bash
         env:
           EXPECTED_TARGET: ${{ matrix.target }}
         run: node -e "const t=process.platform+'-'+process.arch;if(t!==process.env.EXPECTED_TARGET)throw Error('Expected '+process.env.EXPECTED_TARGET+', got '+t); console.log(t)"
@@ -205,7 +226,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4
