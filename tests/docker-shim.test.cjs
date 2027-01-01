@@ -1,0 +1,30 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const os=require('node:os');
+const path=require('node:path');
+const {request,nativeExecutable,bundledDtc}=require('../out/engine');
+const root=path.resolve(__dirname,'..');
+test('optional Docker backend protocol using CLI test double (not live Docker)',{skip:process.platform==='win32'},async t=>{
+    const dir=await fs.mkdtemp(path.join(os.tmpdir(),'optional docker test '));
+    t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+    const source=path.join(dir,'example.dtb');
+    await fs.copyFile(path.join(root,'examples','example.dtb'),source);
+    const shim=path.join(dir,'docker-shim');
+    await fs.writeFile(shim,`#!/usr/bin/env node
+const cp=require('node:child_process');const fs=require('node:fs');
+const args=process.argv.slice(2);
+if(args[0]==='image'||args[0]==='rm'||args[0]==='build')process.exit(0);
+if(args[0]!=='run'||!args.includes('--network')||!args.includes('none')||!args.includes('--read-only')||!args.includes('--interactive'))process.exit(15);
+const i=args.indexOf('dtb-workbench-dtc:0.3.0');if(i<0)process.exit(16);
+const r=cp.spawnSync(${JSON.stringify(bundledDtc(root))},args.slice(i+1),{input:fs.readFileSync(0),maxBuffer:64*1024*1024});
+process.stdout.write(r.stdout||Buffer.alloc(0));process.stderr.write(r.stderr||Buffer.alloc(0));process.exit(r.status??1);
+`,{mode:0o755});
+    const compiler={backend:'docker',executable:shim,dockerDir:path.join(root,'docker'),timeoutSeconds:15};
+    const binary=nativeExecutable(root);
+    const open=await request(binary,{op:'open',path:source,compiler});
+    const saved=await request(binary,{op:'save',path:source,expected:open.baseline,dts:open.dts.replace('Example virtual SoC','Updated optional backend'),backup:true,compiler});
+    assert.notEqual(saved.baseline.hash,open.baseline.hash);
+    const verify=await request(binary,{op:'open',path:source,compiler});
+    assert.match(verify.dts,/Updated optional backend/);
+});

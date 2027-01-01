@@ -1,0 +1,19 @@
+{
+  "$schema":"https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name":"Device Tree Source",
+  "scopeName":"source.dtb-workbench-dts",
+  "patterns":[
+    {"name":"comment.block.dts","begin":"/\\*","end":"\\*/"},
+    {"name":"comment.line.double-slash.dts","match":"//.*$"},
+    {"name":"string.quoted.double.dts","begin":"\"","end":"\"","patterns":[{"name":"constant.character.escape.dts","match":"\\\\."}]},
+    {"name":"keyword.control.directive.dts","match":"/(?:dts-v1|plugin|memreserve|include|delete-node|delete-property|omit-if-no-ref|bits|incbin)/"},
+    {"name":"meta.preprocessor.dts","match":"^\\s*#\\s*(?:include|define|if|ifdef|ifndef|elif|else|endif)\\b.*$"},
+    {"name":"constant.numeric.hex.dts","match":"\\b0[xX][0-9a-fA-F]+\\b"},
+    {"name":"constant.numeric.decimal.dts","match":"\\b[0-9]+\\b"},
+    {"name":"variable.other.reference.dts","match":"&[A-Za-z_][A-Za-z0-9_]*"},
+    {"name":"entity.name.label.dts","match":"\\b[A-Za-z_][A-Za-z0-9_]*\\s*:"},
+    {"name":"entity.name.type.node.dts","match":"[A-Za-z0-9_+,.#?@-]+(?=\\s*\\{)"},
+    {"name":"variable.other.property.dts","match":"[#A-Za-z_][A-Za-z0-9_+,.#?-]*(?=\\s*[=;])"},
+    {"name":"punctuation.separator.dts","match":"[{};=<>\\[\\],]"}
+  ]
+}

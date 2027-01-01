@@ -1,0 +1,180 @@
+{
+  "name": "dtb-workbench",
+  "displayName": "DTB Workbench",
+  "description": "Edit DTBs directly in VS Code with a bundled native Device Tree Compiler and Rust engine; no Docker required.",
+  "version": "0.3.0",
+  "publisher": "dtb-workbench",
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Other"
+  ],
+  "keywords": [
+    "device tree",
+    "dtb",
+    "dts",
+    "embedded",
+    "linux",
+    "rust"
+  ],
+  "main": "./out/extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": false
+  },
+  "activationEvents": [
+    "onFileSystem:dtb-dts",
+    "onCustomEditor:dtbWorkbench.open",
+    "onCommand:dtbWorkbench.openDtb"
+  ],
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "dtbWorkbench.open",
+        "displayName": "DTB Workbench (decompile to DTS)",
+        "selector": [
+          {
+            "filenamePattern": "*.dtb"
+          },
+          {
+            "filenamePattern": "*.DTB"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
+    "languages": [
+      {
+        "id": "dtb-workbench-dts",
+        "aliases": [
+          "Device Tree Source (DTB Workbench)",
+          "DTS"
+        ],
+        "configuration": "./language-configuration.json",
+        "extensions": [
+          ".dtb.dts"
+        ]
+      }
+    ],
+    "grammars": [
+      {
+        "language": "dtb-workbench-dts",
+        "scopeName": "source.dtb-workbench-dts",
+        "path": "./syntaxes/dts.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "dtbWorkbench.openDtb",
+        "title": "DTB Workbench: Open DTB as Editable DTS"
+      },
+      {
+        "command": "dtbWorkbench.exportDts",
+        "title": "DTB Workbench: Export Current DTS"
+      },
+      {
+        "command": "dtbWorkbench.reload",
+        "title": "DTB Workbench: Reload from Original DTB"
+      },
+      {
+        "command": "dtbWorkbench.checkCompiler",
+        "title": "DTB Workbench: Check Compiler Backend"
+      },
+      {
+        "command": "dtbWorkbench.showOutput",
+        "title": "DTB Workbench: Show Compiler Output"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "dtbWorkbench.openDtb",
+          "when": "resourceExtname =~ /^\\.dtb$/i",
+          "group": "navigation@20"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "dtbWorkbench.exportDts",
+          "when": "resourceScheme == dtb-dts",
+          "group": "navigation@20"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "DTB Workbench",
+      "properties": {
+        "dtbWorkbench.compilerBackend": {
+          "type": "string",
+          "enum": [
+            "bundled",
+            "system",
+            "docker"
+          ],
+          "default": "bundled",
+          "scope": "machine",
+          "description": "Compiler backend: bundled native DTC (default), system DTC, or optional Docker."
+        },
+        "dtbWorkbench.dtcPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Absolute path or bare executable name for system DTC. Empty uses dtc from the extension host PATH."
+        },
+        "dtbWorkbench.saveMode": {
+          "type": "string",
+          "enum": [
+            "automatic",
+            "confirm"
+          ],
+          "default": "automatic",
+          "description": "Compile on Save automatically, or ask before replacing the DTB."
+        },
+        "dtbWorkbench.createBackup": {
+          "type": "boolean",
+          "default": true,
+          "description": "Create a one-time <name>.dtb.bak before the first successful replacement. Never overwrite an existing backup."
+        },
+        "dtbWorkbench.dockerExecutable": {
+          "type": "string",
+          "default": "docker",
+          "scope": "machine",
+          "description": "Docker CLI executable (only when the optional Docker backend is selected)."
+        },
+        "dtbWorkbench.conversionTimeoutSeconds": {
+          "type": "number",
+          "minimum": 5,
+          "maximum": 300,
+          "default": 60,
+          "description": "Timeout per conversion (native or Docker, excluding initial Docker image build)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "test": "npm run build && cargo test --workspace --locked && node --test tests/engine.test.cjs tests/docker-shim.test.cjs",
+    "vscode:prepublish": "npm run compile",
+    "package": "npm run build && node scripts/package.cjs",
+    "test:integration": "npm run build && node tests/run-integration.cjs",
+    "build:engine": "node scripts/build-engine.cjs",
+    "build": "npm run build:engine && npm run build:dtc && npm run compile",
+    "package:staged": "node scripts/package.cjs --staged",
+    "build:dtc": "node vendor/build-dtc.cjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "1.90.0",
+    "typescript": "^5.8.3",
+    "@vscode/vsce": "^3.6.0",
+    "@vscode/test-electron": "^2.5.2"
+  }
+}

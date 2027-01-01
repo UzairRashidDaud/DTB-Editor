@@ -1,0 +1,26 @@
+--- a/meson.build
++++ b/meson.build
+@@ -52,10 +52,10 @@
+ swig = find_program('swig', required: get_option('python'))
+ pylibfdt_enabled = not meson.is_cross_build() and py.found() and swig.found() ? true : false
+ 
+-version_gen_h = vcs_tag(
+-  command: ['git', 'describe', '--dirty=+'],
++version_gen_h = configure_file(
+   input: 'version_gen.h.in',
+   output: 'version_gen.h',
++  configuration: {'VCS_TAG': meson.project_version()},
+ )
+ 
+ subdir('libfdt')
+--- a/libfdt/meson.build
++++ b/libfdt/meson.build
+@@ -34,7 +34,7 @@
+   install: true,
+ )
+ 
+-if static_build
++if static_build or get_option('default_library') == 'static'
+   link_with = libfdt.get_static_lib()
+ else
+   link_with = libfdt.get_shared_lib()

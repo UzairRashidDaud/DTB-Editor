@@ -1,0 +1,64 @@
+name: Build native DTB Workbench
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-22.04, target: linux-x64}
+          - {os: ubuntu-24.04-arm, target: linux-arm64}
+          - {os: windows-latest, target: win32-x64, msystem: UCRT64, mingw: mingw-w64-ucrt-x86_64, cc: gcc}
+          - {os: windows-11-arm, target: win32-arm64, msystem: CLANGARM64, mingw: mingw-w64-clang-aarch64, cc: clang}
+          - {os: macos-15-intel, target: darwin-x64}
+          - {os: macos-14, target: darwin-arm64}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: rustup show
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential meson ninja-build flex bison m4 pkg-config
+      - if: runner.os == 'macOS'
+        run: |
+          brew install meson ninja flex bison pkgconf
+          echo "$(brew --prefix flex)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+      - if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.msystem }}
+          path-type: inherit
+          update: true
+          install: bison flex m4 ${{ matrix.mingw }}-${{ matrix.cc }} ${{ matrix.mingw }}-meson ${{ matrix.mingw }}-ninja ${{ matrix.mingw }}-pkgconf
+      - run: npm ci
+      - if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: npm run build:dtc
+      - if: runner.os != 'Windows'
+        run: npm run build:dtc
+      # Build Rust in the normal host shell so GNU MSYS link.exe cannot shadow MSVC link.exe.
+      - run: npm run build:engine
+      - run: npm run compile
+      - run: cargo test --workspace --locked
+      - run: node --test tests/engine.test.cjs tests/docker-shim.test.cjs
+      - run: npm run package:staged -- --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dtb-workbench-${{ matrix.target }}
+          path: '*.vsix'
+  vscode-native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: rustup show
+      - run: sudo apt-get update && sudo apt-get install -y build-essential meson ninja-build flex bison m4 pkg-config xvfb
+      - run: npm ci
+      - run: xvfb-run -a npm run test:integration

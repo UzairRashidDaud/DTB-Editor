@@ -1,0 +1,7 @@
+************************************* Invoked: Sat Jan 2 00:53:09 2027
+[0] Arguments: C:\Users\Uzair Rashid\AppData\Local\Temp\WinGet\MSYS2.MSYS2.20261216\msys2-x86_64-20261216.exe, install, --confirm-command, --root, C:\msys64
+[21] Operations sanity check succeeded.
+[35] Using metadata cache from "C:/Users/Uzair Rashid/AppData/Local/cache\\qt-installer-framework\\d75f1c19-3379-3717-ae8d-1404b51494a9"
+[35] Found 0 cached items.
+[58] Loaded control script ":/metadata/installer-config/control_js"
+[59] TargetDirectoryInUse : Error : The directory you selected already exists and contains an installation. Choose a different target for installation.
